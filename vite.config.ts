@@ -2,6 +2,8 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  // Project Pages serves the site at /ftb-game/
+  base: '/ftb-game/',
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
@@ -16,7 +18,8 @@ export default defineConfig({
         background_color: '#111827',
         display: 'standalone',
         orientation: 'any',
-        start_url: '/',
+        start_url: '/ftb-game/',
+        scope: '/ftb-game/',
         icons: [
           { src: 'pwa-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'pwa-512.png', sizes: '512x512', type: 'image/png' },
