@@ -1,56 +1,78 @@
 # ftb-game
 
-Juego web optimizado para móvil, construido con Vite + TypeScript.
+Mobile-first web game built with Vite + TypeScript: draw shapes with your
+finger, they get recognized, straighten out, and fall under physics.
 
 ## Stack
 
-- **Vite 8** — dev server y bundler
-- **TypeScript 5.9** — tipado estricto
-- **ESLint** (flat config) + **Prettier** — calidad y formato de código
-- HTML5 Canvas — renderizado del juego
+- **Vite 8** — dev server and bundler
+- **TypeScript 5.9** — strict typing
+- **ESLint** (flat config) + **Prettier** — code quality and formatting
+- **HTML5 Canvas** — game rendering
+- **Matter.js** + poly-decomp — 2D physics for drawn shapes
+- **vite-plugin-pwa** — installable app with offline support
 
 ## Scripts
 
 ```bash
-npm run dev      # servidor de desarrollo (ábrela en el móvil con --host)
-npm run build    # build de producción
-npm run preview  # sirve el build de producción
-npm run lint     # ESLint
-npm run format   # Prettier (escribe)
-npm run format:check
+npm run dev              # dev server (add --host to test on your phone)
+npm run build            # production build
+npm run preview          # serve the production build
+npm run lint             # ESLint
+npm run format           # Prettier (write)
+npm run format:check     # Prettier (check)
+npm run test:recognize   # shape recognition test suite (synthetic strokes)
+npm run test:physics     # headless physics verification (fall/rest/pop)
 ```
 
-## Para probar en el móvil
+## Gameplay
+
+1. **Draw** a closed stroke with your finger; a magnet snaps the ends together
+   when you approach the starting point (visual feedback + haptics).
+2. **Recognition**: clear rectangles, circles and triangles get straightened
+   into their perfect version with a morph animation. Irregular strokes stay
+   as drawn — no guessing.
+3. **Gravity**: every closed shape becomes a rigid body and falls, stacks and
+   collides with the others.
+4. **Tap** a shape to pop it with a particle explosion.
+
+## Try it on your phone
 
 ```bash
 npm run dev -- --host
 ```
 
-Y abre `http://<ip-del-pc>:5173` desde el móvil (misma red WiFi).
+Open `http://<pc-ip>:5173` from your phone (same WiFi).
 
-## Instalar como app (PWA)
+## Install as an app (PWA)
 
-El proyecto es una PWA instalable (service worker + manifest). Para probarla:
+The project is an installable PWA (service worker + manifest). To try it:
 
 ```bash
 npm run build
 npm run preview -- --host
 ```
 
-> **Nota**: la instalación de PWA requiere HTTPS (o `localhost`). Desde la IP local
-> por HTTP el navegador no ofrecerá "Añadir a pantalla de inicio"; sirve para
-> probar la lógica, pero para instalar de verdad hay que servir la build por
-> HTTPS (GitHub Pages, Netlify, etc.).
+> **Note**: PWA installation requires HTTPS (or `localhost`). Over plain HTTP
+> from a LAN IP the browser won't offer "Add to Home Screen" — fine for
+> testing logic, but for a real install serve the build over HTTPS
+> (GitHub Pages, Netlify, etc.).
 
-Una vez servida por HTTPS: abre la URL en Chrome del móvil → menú ⋮ →
-**"Añadir a pantalla de inicio"** → se instala como app independiente
-(sin barra del navegador, con icono propio y funciona offline).
+Once served over HTTPS: open the URL in mobile Chrome → ⋮ menu →
+**"Add to Home Screen"** → installs as a standalone app (no browser bar,
+own icon, works offline).
 
-## Estructura
+## Structure
 
 ```
 src/
-├── main.ts       # punto de entrada
-├── style.css     # estilos globales (mobile-first, touch-action: none)
-└── assets/
+├── main.ts                     # entry point: canvas, loop, wiring
+├── drawing/
+│   ├── DrawingManager.ts       # pointer input, magnet, morph, pop FX
+│   ├── PhysicsWorld.ts         # Matter.js bodies, walls, hit-test, remove
+│   ├── recognize.ts            # area-fit heuristics (rect/circle/triangle)
+│   ├── simplify.ts             # Ramer-Douglas-Peucker
+│   ├── smooth.ts               # Catmull-Rom → Bézier
+│   └── types.ts                # Point, Shape, ShapeKind, Morph
+└── style.css                   # global styles (mobile-first, touch-action: none)
 ```

@@ -27,9 +27,9 @@ const MIN_SNAP_RADIUS = 28;
 const MAX_SNAP_RADIUS = 90;
 
 const KIND_LABELS: Record<string, string> = {
-  rectangle: 'Rectángulo',
-  circle: 'Círculo',
-  triangle: 'Triángulo',
+  rectangle: 'Rectangle',
+  circle: 'Circle',
+  triangle: 'Triangle',
 };
 
 /** A running recognition animation, following its physics body as it falls. */

@@ -9,8 +9,9 @@ export default defineConfig({
       manifest: {
         name: 'ftb-game',
         short_name: 'ftb',
-        description: 'Dibuja formas con el dedo: se reconocen, se enderezan y caen con física.',
-        lang: 'es',
+        description:
+          'Draw shapes with your finger: they get recognized, straighten out and fall under physics.',
+        lang: 'en',
         theme_color: '#111827',
         background_color: '#111827',
         display: 'standalone',
