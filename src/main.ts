@@ -21,11 +21,11 @@ window.addEventListener('resize', resize);
 
 const drawing = new DrawingManager(canvas);
 
-function frame(): void {
+function frame(now: number): void {
   const ctx = canvas.getContext('2d')!;
   // Reset transform each frame so the manager works in CSS pixel space
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawing.render();
+  drawing.render(now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

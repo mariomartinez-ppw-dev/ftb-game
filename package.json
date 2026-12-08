@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test:recognize": "rolldown scripts/test-recognize.ts --format esm --file node_modules/.cache/test-recognize.mjs 2>/dev/null || npx -y esbuild scripts/test-recognize.ts --bundle --format=esm --outfile=node_modules/.cache/test-recognize.mjs; node node_modules/.cache/test-recognize.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

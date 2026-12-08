@@ -1,35 +1,76 @@
+import { recognize, resampleClosed } from './recognize';
 import { simplify } from './simplify';
 import { smoothPath } from './smooth';
 import type { Point, Shape } from './types';
+
+const MORPH_DURATION = 250;
 
 const STROKE_COLOR = '#38bdf8';
 const SNAPPED_COLOR = '#a3e635';
 const SHAPE_FILL = 'rgba(56, 189, 248, 0.18)';
 const SHAPE_STROKE = '#38bdf8';
+const MORPH_POINTS = 64;
 
 /** Ignore strokes shorter than this many raw points (avoids accidental taps). */
 const MIN_STROKE_POINTS = 8;
-/** Ignore shapes with fewer simplified vertices than this. */
-const MIN_SHAPE_VERTICES = 3;
 /** Snap radius as a fraction of the smaller screen side (fingers are imprecise). */
 const SNAP_RADIUS_RATIO = 0.15;
 const MIN_SNAP_RADIUS = 28;
 const MAX_SNAP_RADIUS = 90;
 
+const KIND_LABELS: Record<string, string> = {
+  rectangle: 'Rectángulo',
+  circle: 'Círculo',
+  triangle: 'Triángulo',
+};
+
+function signedArea(pts: Point[]): number {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const q = pts[(i + 1) % pts.length];
+    a += p.x * q.y - q.x * p.y;
+  }
+  return a / 2;
+}
+
+/** Matches the canonical shape's winding and start point to the drawn stroke. */
+function alignCanonical(canonical: Point[], stroke: Point[]): Point[] {
+  const pts = [...canonical];
+  if (signedArea(pts) * signedArea(stroke) < 0) pts.reverse();
+  const start = stroke[0];
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const d = (pts[i].x - start.x) ** 2 + (pts[i].y - start.y) ** 2;
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  return [...pts.slice(bestIdx), ...pts.slice(0, bestIdx)];
+}
+
 export class DrawingManager {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
+  private readonly toast: HTMLDivElement;
 
   private shapes: Shape[] = [];
   private stroke: Point[] = [];
   private drawing = false;
   private snapped = false;
+  private toastTimer = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D context unavailable');
     this.ctx = ctx;
+
+    this.toast = document.createElement('div');
+    this.toast.className = 'shape-toast';
+    canvas.parentElement?.appendChild(this.toast);
 
     canvas.addEventListener('pointerdown', (e) => this.onDown(e));
     canvas.addEventListener('pointermove', (e) => this.onMove(e));
@@ -59,7 +100,7 @@ export class DrawingManager {
     if (!this.drawing) return;
     e.preventDefault();
 
-    // usePending coalesced events keeps fast swipes smooth on mobile
+    // Coalesced events keep fast swipes smooth on mobile
     const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
     if (events.length > 0) {
       for (const ce of events) this.stroke.push(this.pointFromEvent(ce));
@@ -99,23 +140,63 @@ export class DrawingManager {
 
   private commitClosed(): void {
     const simplified = simplify(this.stroke, 2);
-    if (simplified.length >= MIN_SHAPE_VERTICES) {
-      this.shapes.push({ points: simplified, closed: true });
+    if (simplified.length < 3) {
+      this.stroke = [];
+      this.snapped = false;
+      return;
     }
+
+    const recognition = recognize(simplified);
+    if (recognition?.canonical) {
+      const from = resampleClosed(simplified, MORPH_POINTS);
+      const to = alignCanonical(resampleClosed(recognition.canonical, MORPH_POINTS), from);
+      this.shapes.push({
+        points: to,
+        closed: true,
+        kind: recognition.kind,
+        morph: { from, to, start: performance.now(), duration: MORPH_DURATION },
+      });
+      this.showToast(KIND_LABELS[recognition.kind] ?? recognition.kind);
+      navigator.vibrate?.([15, 40, 15]);
+    } else {
+      // Low confidence: keep the freeform stroke as drawn — no guessing
+      this.shapes.push({ points: simplified, closed: true, kind: 'freeform' });
+    }
+
     this.stroke = [];
     this.snapped = false;
   }
 
-  render(): void {
+  private showToast(label: string): void {
+    this.toast.textContent = label;
+    this.toast.classList.add('visible');
+    window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => this.toast.classList.remove('visible'), 1200);
+  }
+
+  render(now: number): void {
     const { ctx, canvas } = this;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Committed shapes
     for (const shape of this.shapes) {
-      const path = smoothPath(shape.points, shape.closed);
+      let points = shape.points;
+      let strokeColor = SHAPE_STROKE;
+
+      if (shape.morph) {
+        const t = Math.min(1, (now - shape.morph.start) / shape.morph.duration);
+        const eased = 1 - (1 - t) ** 3; // ease-out cubic
+        points = shape.morph.from.map((p, i) => ({
+          x: p.x + (shape.morph!.to[i].x - p.x) * eased,
+          y: p.y + (shape.morph!.to[i].y - p.y) * eased,
+        }));
+        strokeColor = SNAPPED_COLOR;
+        if (t >= 1) delete shape.morph;
+      }
+
+      const path = smoothPath(points, shape.closed);
       ctx.fillStyle = SHAPE_FILL;
       ctx.fill(path);
-      ctx.strokeStyle = SHAPE_STROKE;
+      ctx.strokeStyle = strokeColor;
       ctx.lineWidth = 2.5;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';

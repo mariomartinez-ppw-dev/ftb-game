@@ -34,3 +34,28 @@ canvas {
   display: block;
   touch-action: none;
 }
+
+.shape-toast {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-8px);
+  padding: 8px 20px;
+  border-radius: 999px;
+  background: rgba(163, 230, 53, 0.14);
+  border: 1px solid rgba(163, 230, 53, 0.6);
+  color: #a3e635;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    opacity 180ms ease,
+    transform 180ms ease;
+}
+
+.shape-toast.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}

@@ -1,10 +1,21 @@
-export interface Point {
-  x: number;
-  y: number;
+export type ShapeKind = 'rectangle' | 'circle' | 'triangle' | 'freeform';
+
+/** Resampled point-by-point animation from the drawn stroke to the canonical shape. */
+export interface Morph {
+  from: Point[];
+  to: Point[];
+  start: number;
+  duration: number;
 }
 
-/** A finished stroke. `closed` is true when the magnet snapped it shut. */
 export interface Shape {
   points: Point[];
   closed: boolean;
+  kind: ShapeKind;
+  morph?: Morph;
+}
+
+export interface Point {
+  x: number;
+  y: number;
 }
