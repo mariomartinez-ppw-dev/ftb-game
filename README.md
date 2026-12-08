@@ -28,6 +28,24 @@ npm run dev -- --host
 
 Y abre `http://<ip-del-pc>:5173` desde el móvil (misma red WiFi).
 
+## Instalar como app (PWA)
+
+El proyecto es una PWA instalable (service worker + manifest). Para probarla:
+
+```bash
+npm run build
+npm run preview -- --host
+```
+
+> **Nota**: la instalación de PWA requiere HTTPS (o `localhost`). Desde la IP local
+> por HTTP el navegador no ofrecerá "Añadir a pantalla de inicio"; sirve para
+> probar la lógica, pero para instalar de verdad hay que servir la build por
+> HTTPS (GitHub Pages, Netlify, etc.).
+
+Una vez servida por HTTPS: abre la URL en Chrome del móvil → menú ⋮ →
+**"Añadir a pantalla de inicio"** → se instala como app independiente
+(sin barra del navegador, con icono propio y funciona offline).
+
 ## Estructura
 
 ```
