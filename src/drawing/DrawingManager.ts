@@ -1,15 +1,16 @@
 import { recognize, resampleClosed } from './recognize';
+import type { MatterBodyView } from './PhysicsWorld';
 import { simplify } from './simplify';
 import { smoothPath } from './smooth';
 import type { Point, Shape } from './types';
 
 const MORPH_DURATION = 250;
+const MORPH_POINTS = 64;
 
 const STROKE_COLOR = '#38bdf8';
 const SNAPPED_COLOR = '#a3e635';
 const SHAPE_FILL = 'rgba(56, 189, 248, 0.18)';
 const SHAPE_STROKE = '#38bdf8';
-const MORPH_POINTS = 64;
 
 /** Ignore strokes shorter than this many raw points (avoids accidental taps). */
 const MIN_STROKE_POINTS = 8;
@@ -23,6 +24,16 @@ const KIND_LABELS: Record<string, string> = {
   circle: 'Círculo',
   triangle: 'Triángulo',
 };
+
+/** A running recognition animation, following its physics body as it falls. */
+interface MorphView {
+  from: Point[];
+  to: Point[];
+  start: number;
+  body: MatterBodyView;
+  /** Body center at creation time, to compute the falling offset. */
+  center0: Point;
+}
 
 function signedArea(pts: Point[]): number {
   let a = 0;
@@ -54,16 +65,24 @@ function alignCanonical(canonical: Point[], stroke: Point[]): Point[] {
 export class DrawingManager {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
+  private readonly physics: {
+    addShape(shape: Shape): MatterBodyView | null;
+    views(): MatterBodyView[];
+  };
   private readonly toast: HTMLDivElement;
 
-  private shapes: Shape[] = [];
   private stroke: Point[] = [];
   private drawing = false;
   private snapped = false;
+  private morphs: MorphView[] = [];
   private toastTimer = 0;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    physics: { addShape(shape: Shape): MatterBodyView | null; views(): MatterBodyView[] }
+  ) {
     this.canvas = canvas;
+    this.physics = physics;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D context unavailable');
     this.ctx = ctx;
@@ -147,20 +166,25 @@ export class DrawingManager {
     }
 
     const recognition = recognize(simplified);
-    if (recognition?.canonical) {
-      const from = resampleClosed(simplified, MORPH_POINTS);
-      const to = alignCanonical(resampleClosed(recognition.canonical, MORPH_POINTS), from);
-      this.shapes.push({
-        points: to,
-        closed: true,
-        kind: recognition.kind,
-        morph: { from, to, start: performance.now(), duration: MORPH_DURATION },
-      });
-      this.showToast(KIND_LABELS[recognition.kind] ?? recognition.kind);
-      navigator.vibrate?.([15, 40, 15]);
-    } else {
-      // Low confidence: keep the freeform stroke as drawn — no guessing
-      this.shapes.push({ points: simplified, closed: true, kind: 'freeform' });
+    const kind = recognition?.kind ?? 'freeform';
+    const points = recognition?.canonical ?? simplified;
+
+    const body = this.physics.addShape({ points, closed: true, kind });
+    if (body) {
+      const label = KIND_LABELS[kind];
+      if (label && recognition?.canonical) {
+        const from = resampleClosed(simplified, MORPH_POINTS);
+        const to = alignCanonical(resampleClosed(recognition.canonical, MORPH_POINTS), from);
+        this.morphs.push({
+          from,
+          to,
+          start: performance.now(),
+          body,
+          center0: { ...body.body.position },
+        });
+        this.showToast(label);
+        navigator.vibrate?.([15, 40, 15]);
+      }
     }
 
     this.stroke = [];
@@ -178,30 +202,33 @@ export class DrawingManager {
     const { ctx, canvas } = this;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    for (const shape of this.shapes) {
-      let points = shape.points;
-      let strokeColor = SHAPE_STROKE;
+    // Physics bodies (hidden while their recognition morph is running)
+    const morphingBodies = new Set(this.morphs.map((m) => m.body.body.id));
+    for (const view of this.physics.views()) {
+      if (morphingBodies.has(view.body.id)) continue;
+      this.drawBody(view);
+    }
 
-      if (shape.morph) {
-        const t = Math.min(1, (now - shape.morph.start) / shape.morph.duration);
-        const eased = 1 - (1 - t) ** 3; // ease-out cubic
-        points = shape.morph.from.map((p, i) => ({
-          x: p.x + (shape.morph!.to[i].x - p.x) * eased,
-          y: p.y + (shape.morph!.to[i].y - p.y) * eased,
-        }));
-        strokeColor = SNAPPED_COLOR;
-        if (t >= 1) delete shape.morph;
-      }
-
-      const path = smoothPath(points, shape.closed);
+    // Recognition morphs, translated to follow the falling body
+    this.morphs = this.morphs.filter((m) => {
+      const t = Math.min(1, (now - m.start) / MORPH_DURATION);
+      const eased = 1 - (1 - t) ** 3; // ease-out cubic
+      const dx = m.body.body.position.x - m.center0.x;
+      const dy = m.body.body.position.y - m.center0.y;
+      const points = m.from.map((p, i) => ({
+        x: p.x + (m.to[i].x - p.x) * eased + dx,
+        y: p.y + (m.to[i].y - p.y) * eased + dy,
+      }));
+      const path = smoothPath(points, true);
       ctx.fillStyle = SHAPE_FILL;
       ctx.fill(path);
-      ctx.strokeStyle = strokeColor;
+      ctx.strokeStyle = SNAPPED_COLOR;
       ctx.lineWidth = 2.5;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       ctx.stroke(path);
-    }
+      return t < 1;
+    });
 
     if (this.stroke.length === 0) return;
 
@@ -236,6 +263,36 @@ export class DrawingManager {
       ctx.beginPath();
       ctx.arc(start.x, start.y, 3.5, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+
+  private drawBody(view: MatterBodyView): void {
+    const { ctx } = this;
+    ctx.fillStyle = SHAPE_FILL;
+    ctx.strokeStyle = SHAPE_STROKE;
+    ctx.lineWidth = 2.5;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    if (view.kind === 'circle' && view.body.circleRadius) {
+      ctx.beginPath();
+      ctx.arc(view.body.position.x, view.body.position.y, view.body.circleRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      return;
+    }
+
+    // compound bodies (decomposed freeforms): draw every convex part
+    const parts = view.body.parts.length > 1 ? view.body.parts.slice(1) : view.body.parts;
+    for (const part of parts) {
+      const path = new Path2D();
+      path.moveTo(part.vertices[0].x, part.vertices[0].y);
+      for (let i = 1; i < part.vertices.length; i++) {
+        path.lineTo(part.vertices[i].x, part.vertices[i].y);
+      }
+      path.closePath();
+      ctx.fill(path);
+      ctx.stroke(path);
     }
   }
 }

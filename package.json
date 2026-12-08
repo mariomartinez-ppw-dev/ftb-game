@@ -10,10 +10,12 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:recognize": "rolldown scripts/test-recognize.ts --format esm --file node_modules/.cache/test-recognize.mjs 2>/dev/null || npx -y esbuild scripts/test-recognize.ts --bundle --format=esm --outfile=node_modules/.cache/test-recognize.mjs; node node_modules/.cache/test-recognize.mjs"
+    "test:recognize": "rolldown scripts/test-recognize.ts --format esm --file node_modules/.cache/test-recognize.mjs 2>/dev/null || npx -y esbuild scripts/test-recognize.ts --bundle --format=esm --outfile=node_modules/.cache/test-recognize.mjs; node node_modules/.cache/test-recognize.mjs",
+    "test:physics": "npx rolldown scripts/test-physics.ts --format esm --file node_modules/.cache/test-physics.mjs >/dev/null && node node_modules/.cache/test-physics.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@types/matter-js": "^0.20.2",
     "eslint": "^9.39.5",
     "eslint-config-prettier": "^10.2.0",
     "globals": "^17.15.0",
@@ -21,5 +23,9 @@
     "typescript": "~5.9.0",
     "typescript-eslint": "^8.75.0",
     "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "matter-js": "^0.20.0",
+    "poly-decomp": "^0.3.0"
   }
 }
