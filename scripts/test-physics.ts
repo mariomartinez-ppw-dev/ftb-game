@@ -51,3 +51,11 @@ console.log('y before:', y0.map((y) => y.toFixed(0)).join(', '));
 console.log('y after :', after.map((y) => y.toFixed(0)).join(', '));
 console.log('all fell:', after.every((y, i) => y > y0[i] + 50) ? 'YES' : 'NO');
 console.log('resting above floor (y < 600):', after.every((y) => y < 600) ? 'YES' : 'NO');
+
+// --- tap-to-pop ---
+const q0 = world.queryAt({ x: r1!.body.position.x, y: r1!.body.position.y });
+console.log('tap on rect body found:', q0 ? 'YES' : 'NO');
+console.log('tap on empty space:', world.queryAt({ x: 5, y: 5 }) === null ? 'null (ok)' : 'NOT null (bad)');
+world.remove(q0!);
+console.log('after remove, bodyCount:', world.bodyCount(), '(expect 2)');
+console.log('removed body gone from query:', world.queryAt({ x: 300, y: 550 }) === null ? 'YES' : 'NO');

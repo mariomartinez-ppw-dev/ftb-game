@@ -12,6 +12,13 @@ const SNAPPED_COLOR = '#a3e635';
 const SHAPE_FILL = 'rgba(56, 189, 248, 0.18)';
 const SHAPE_STROKE = '#38bdf8';
 
+const PARTICLE_COLORS = ['#38bdf8', '#7dd3fc', '#a3e635', '#e0f2fe'];
+const PARTICLE_COUNT = 22;
+const POP_RING_MS = 350;
+/** A touch counts as a tap (pop) if it is short and barely moved. */
+const TAP_MAX_POINTS = 4;
+const TAP_MAX_MS = 350;
+
 /** Ignore strokes shorter than this many raw points (avoids accidental taps). */
 const MIN_STROKE_POINTS = 8;
 /** Snap radius as a fraction of the smaller screen side (fingers are imprecise). */
@@ -33,6 +40,30 @@ interface MorphView {
   body: MatterBodyView;
   /** Body center at creation time, to compute the falling offset. */
   center0: Point;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+interface PopRing {
+  x: number;
+  y: number;
+  start: number;
+}
+
+export interface PhysicsApi {
+  addShape(shape: Shape): MatterBodyView | null;
+  views(): MatterBodyView[];
+  queryAt(point: Point): MatterBodyView | null;
+  remove(view: MatterBodyView): void;
 }
 
 function signedArea(pts: Point[]): number {
@@ -65,22 +96,20 @@ function alignCanonical(canonical: Point[], stroke: Point[]): Point[] {
 export class DrawingManager {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly physics: {
-    addShape(shape: Shape): MatterBodyView | null;
-    views(): MatterBodyView[];
-  };
+  private readonly physics: PhysicsApi;
   private readonly toast: HTMLDivElement;
 
   private stroke: Point[] = [];
   private drawing = false;
   private snapped = false;
   private morphs: MorphView[] = [];
+  private particles: Particle[] = [];
+  private pops: PopRing[] = [];
+  private downTime = 0;
+  private lastRender = performance.now();
   private toastTimer = 0;
 
-  constructor(
-    canvas: HTMLCanvasElement,
-    physics: { addShape(shape: Shape): MatterBodyView | null; views(): MatterBodyView[] }
-  ) {
+  constructor(canvas: HTMLCanvasElement, physics: PhysicsApi) {
     this.canvas = canvas;
     this.physics = physics;
     const ctx = canvas.getContext('2d');
@@ -112,6 +141,7 @@ export class DrawingManager {
     this.canvas.setPointerCapture(e.pointerId);
     this.drawing = true;
     this.snapped = false;
+    this.downTime = performance.now();
     this.stroke = [this.pointFromEvent(e)];
   }
 
@@ -144,6 +174,19 @@ export class DrawingManager {
 
     const start = this.stroke[0];
     const end = this.stroke[this.stroke.length - 1];
+    const duration = performance.now() - this.downTime;
+    const isTap =
+      this.stroke.length <= TAP_MAX_POINTS &&
+      duration < TAP_MAX_MS &&
+      Math.hypot(end.x - start.x, end.y - start.y) < 12;
+
+    if (isTap) {
+      this.stroke = [];
+      this.snapped = false;
+      this.popAt(end);
+      return;
+    }
+
     const canClose =
       this.stroke.length > MIN_STROKE_POINTS &&
       Math.hypot(end.x - start.x, end.y - start.y) < this.snapRadius;
@@ -154,6 +197,41 @@ export class DrawingManager {
       // Open strokes are discarded per agreed criterion
       this.stroke = [];
       this.snapped = false;
+    }
+  }
+
+  /** Tap: remove the touched shape with an explosion. */
+  private popAt(point: Point): void {
+    const view = this.physics.queryAt(point);
+    if (!view) return;
+
+    this.physics.remove(view);
+    this.morphs = this.morphs.filter((m) => m.body !== view);
+    this.spawnExplosion(view);
+    this.pops.push({ x: view.body.position.x, y: view.body.position.y, start: performance.now() });
+    navigator.vibrate?.(30);
+  }
+
+  private spawnExplosion(view: MatterBodyView): void {
+    const origin = view.body.position;
+    const verts = view.body.parts.flatMap((part) => part.vertices);
+
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      // spread particles across the shape's outline, not just its center
+      const v = verts.length > 0 ? verts[Math.floor(Math.random() * verts.length)] : origin;
+      const angle = Math.atan2(v.y - origin.y, v.x - origin.x) + (Math.random() - 0.5) * 1.2;
+      const speed = 2.5 + Math.random() * 6;
+      const maxLife = 400 + Math.random() * 350;
+      this.particles.push({
+        x: v.x,
+        y: v.y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 1.5, // slight upward bias
+        r: 1.5 + Math.random() * 2.5,
+        life: maxLife,
+        maxLife,
+        color: PARTICLE_COLORS[Math.floor(Math.random() * PARTICLE_COLORS.length)],
+      });
     }
   }
 
@@ -200,6 +278,8 @@ export class DrawingManager {
 
   render(now: number): void {
     const { ctx, canvas } = this;
+    const dt = Math.min(50, now - this.lastRender);
+    this.lastRender = now;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     // Physics bodies (hidden while their recognition morph is running)
@@ -264,6 +344,41 @@ export class DrawingManager {
       ctx.arc(start.x, start.y, 3.5, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    this.renderEffects(now, dt);
+  }
+
+  private renderEffects(now: number, dt: number): void {
+    const { ctx } = this;
+    const step = dt / 16.67; // normalize physics-ish steps to 60fps frames
+
+    // explosion particles
+    this.particles = this.particles.filter((p) => p.life > 0);
+    for (const p of this.particles) {
+      p.life -= dt;
+      p.vy += 0.18 * step; // explosion debris obeys gravity too
+      p.x += p.vx * step;
+      p.y += p.vy * step;
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // expanding shockwave rings
+    this.pops = this.pops.filter((pop) => now - pop.start < POP_RING_MS);
+    for (const pop of this.pops) {
+      const t = (now - pop.start) / POP_RING_MS;
+      ctx.globalAlpha = 1 - t;
+      ctx.strokeStyle = SNAPPED_COLOR;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(pop.x, pop.y, 10 + 70 * t, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
   }
 
   private drawBody(view: MatterBodyView): void {

@@ -104,6 +104,22 @@ export class PhysicsWorld {
     return this.bodies;
   }
 
+  /** Returns the dynamic body under a screen point, if any. */
+  queryAt(point: Point): MatterBodyView | null {
+    const hit = Matter.Query.point(
+      this.bodies.map((v) => v.body),
+      point
+    )[0];
+    return hit ? (this.bodies.find((v) => v.body === hit) ?? null) : null;
+  }
+
+  /** Removes a body from the simulation (tap-to-pop). */
+  remove(view: MatterBodyView): void {
+    Matter.Composite.remove(this.engine.world, view.body, true);
+    const idx = this.bodies.indexOf(view);
+    if (idx !== -1) this.bodies.splice(idx, 1);
+  }
+
   bodyCount(): number {
     return this.bodies.length;
   }
