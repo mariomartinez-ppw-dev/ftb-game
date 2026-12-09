@@ -7,10 +7,10 @@ const rect: Shape = {
   kind: 'rectangle',
   closed: true,
   points: [
-    { x: 200, y: 100 },
-    { x: 400, y: 100 },
-    { x: 400, y: 200 },
-    { x: 200, y: 200 },
+    { x: 300, y: 100 },
+    { x: 500, y: 100 },
+    { x: 500, y: 200 },
+    { x: 300, y: 200 },
   ],
 };
 
@@ -18,7 +18,7 @@ const circle: Shape = {
   kind: 'circle',
   closed: true,
   points: Array.from({ length: 32 }, (_, i) => ({
-    x: 600 + 50 * Math.cos((i / 32) * Math.PI * 2),
+    x: 650 + 50 * Math.cos((i / 32) * Math.PI * 2),
     y: 150 + 50 * Math.sin((i / 32) * Math.PI * 2),
   })),
 };
@@ -28,12 +28,12 @@ const lshape: Shape = {
   kind: 'freeform',
   closed: true,
   points: [
-    { x: 100, y: 300 },
-    { x: 200, y: 300 },
-    { x: 200, y: 380 },
-    { x: 150, y: 380 },
-    { x: 150, y: 450 },
-    { x: 100, y: 450 },
+    { x: 20, y: 300 },
+    { x: 110, y: 300 },
+    { x: 110, y: 380 },
+    { x: 65, y: 380 },
+    { x: 65, y: 450 },
+    { x: 20, y: 450 },
   ],
 };
 
@@ -63,5 +63,38 @@ world.remove(q0!);
 console.log('after remove, bodyCount:', world.bodyCount(), '(expect 2)');
 console.log(
   'removed body gone from query:',
-  world.queryAt({ x: 300, y: 550 }) === null ? 'YES' : 'NO'
+  world.queryAt({ x: 400, y: 550 }) === null ? 'YES' : 'NO'
+);
+
+// --- merge on contact ---
+const mworld = new PhysicsWorld(800, 600);
+const baseRect: Shape = {
+  kind: 'rectangle',
+  closed: true,
+  points: [
+    { x: 300, y: 560 },
+    { x: 500, y: 560 },
+    { x: 500, y: 590 },
+    { x: 300, y: 590 },
+  ],
+};
+const fallingCircle: Shape = {
+  kind: 'circle',
+  closed: true,
+  points: Array.from({ length: 32 }, (_, i) => ({
+    x: 400 + 40 * Math.cos((i / 32) * Math.PI * 2),
+    y: 300 + 40 * Math.sin((i / 32) * Math.PI * 2),
+  })),
+};
+mworld.addShape(baseRect);
+mworld.addShape(fallingCircle);
+console.log('--- merge test ---');
+console.log('bodies before contact:', mworld.bodyCount(), '(expect 2)');
+for (let i = 0; i < 180; i++) mworld.update(1000 / 60);
+console.log('bodies after contact:', mworld.bodyCount(), '(expect 1 if merged)');
+const merged = mworld.views()[0];
+console.log('merged kind:', merged?.kind);
+console.log(
+  'compound has both geometries (parts > 1):',
+  merged && merged.body.parts.length > 1 ? 'YES' : 'NO'
 );

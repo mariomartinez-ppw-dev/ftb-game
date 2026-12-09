@@ -385,7 +385,8 @@ export class DrawingManager {
   private drawBody(view: MatterBodyView): void {
     const { ctx } = this;
     ctx.fillStyle = SHAPE_FILL;
-    ctx.strokeStyle = SHAPE_STROKE;
+    // fused bodies get the lime "merged" outline so they read as one piece
+    ctx.strokeStyle = view.kind === 'merged' ? SNAPPED_COLOR : SHAPE_STROKE;
     ctx.lineWidth = 2.5;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';

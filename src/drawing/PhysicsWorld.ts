@@ -12,6 +12,8 @@ const WALL_THICKNESS = 200;
 /** Freeform vertices fed to the engine (after re-simplification). */
 const FREEFORM_TOLERANCE = 4;
 const MAX_FREEFORM_VERTICES = 24;
+/** When true, two shapes that touch fuse into one rigid body. */
+const MERGE_ON_CONTACT = true;
 
 export interface MatterBodyView {
   body: Matter.Body;
@@ -22,6 +24,8 @@ export class PhysicsWorld {
   private readonly engine: Matter.Engine;
   private readonly walls: Matter.Body[] = [];
   private readonly bodies: MatterBodyView[] = [];
+  /** Collision pairs queued for merging (world must not be mutated mid-step). */
+  private readonly mergeQueue: Array<[Matter.Body, Matter.Body]> = [];
   private width: number;
   private height: number;
 
@@ -30,6 +34,17 @@ export class PhysicsWorld {
     this.height = height;
     this.engine = Matter.Engine.create({ gravity: { x: 0, y: GRAVITY } });
     this.buildWalls();
+
+    if (MERGE_ON_CONTACT) {
+      Matter.Events.on(this.engine, 'collisionStart', (e) => {
+        for (const pair of e.pairs) {
+          const a = pair.bodyA.parent;
+          const b = pair.bodyB.parent;
+          if (a.isStatic || b.isStatic || a.id === b.id) continue;
+          this.mergeQueue.push([a, b]);
+        }
+      });
+    }
   }
 
   private buildWalls(): void {
@@ -95,10 +110,6 @@ export class PhysicsWorld {
     return body ?? null;
   }
 
-  update(dtMs: number): void {
-    Matter.Engine.update(this.engine, dtMs);
-  }
-
   /** Current vertices of every dynamic body, for rendering. */
   views(): MatterBodyView[] {
     return this.bodies;
@@ -122,6 +133,56 @@ export class PhysicsWorld {
 
   bodyCount(): number {
     return this.bodies.length;
+  }
+
+  update(dtMs: number): void {
+    Matter.Engine.update(this.engine, dtMs);
+    this.processMerges();
+  }
+
+  /** Merges queued collision pairs into compound bodies (after the step). */
+  private processMerges(): void {
+    if (this.mergeQueue.length === 0) return;
+    const alreadyMerged = new Set<number>();
+    for (const [a, b] of this.mergeQueue) {
+      if (alreadyMerged.has(a.id) || alreadyMerged.has(b.id)) continue;
+      const va = this.bodies.find((v) => v.body === a);
+      const vb = this.bodies.find((v) => v.body === b);
+      if (!va || !vb) continue; // one of them was popped/merged this pass
+      alreadyMerged.add(a.id);
+      alreadyMerged.add(b.id);
+      this.mergePair(va, vb);
+    }
+    this.mergeQueue.length = 0;
+  }
+
+  /** Fuses two bodies into one rigid compound, conserving momentum. */
+  private mergePair(va: MatterBodyView, vb: MatterBodyView): void {
+    const partsA = va.body.parts.length > 1 ? va.body.parts.slice(1) : [va.body];
+    const partsB = vb.body.parts.length > 1 ? vb.body.parts.slice(1) : [vb.body];
+
+    const compound = Matter.Body.create({
+      parts: [...partsA, ...partsB],
+      friction: FRICTION,
+      restitution: RESTITUTION,
+    });
+
+    // momentum conservation for the new center of mass
+    const mass = va.body.mass + vb.body.mass;
+    Matter.Body.setVelocity(compound, {
+      x: (va.body.velocity.x * va.body.mass + vb.body.velocity.x * vb.body.mass) / mass,
+      y: (va.body.velocity.y * va.body.mass + vb.body.velocity.y * vb.body.mass) / mass,
+    });
+    Matter.Body.setAngularVelocity(
+      compound,
+      (va.body.angularVelocity + vb.body.angularVelocity) / 2
+    );
+
+    this.remove(va);
+    this.remove(vb);
+    const view: MatterBodyView = { body: compound, kind: 'merged' };
+    this.bodies.push(view);
+    Matter.Composite.add(this.engine.world, compound);
   }
 }
 
