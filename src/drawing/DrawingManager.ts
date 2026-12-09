@@ -1,3 +1,4 @@
+import { cleanClosure } from './close';
 import { recognize, resampleClosed } from './recognize';
 import type { MatterBodyView } from './PhysicsWorld';
 import { simplify } from './simplify';
@@ -236,7 +237,7 @@ export class DrawingManager {
   }
 
   private commitClosed(): void {
-    const simplified = simplify(this.stroke, 2);
+    const simplified = simplify(cleanClosure(this.stroke), 2);
     if (simplified.length < 3) {
       this.stroke = [];
       this.snapped = false;
